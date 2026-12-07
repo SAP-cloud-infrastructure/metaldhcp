@@ -1,0 +1,7 @@
+# Build/test artifacts that must not invalidate the Docker build context or trigger
+# Tilt rebuilds. Both Dockerfiles use explicit COPY <path>, so excluding these never
+# changes the image contents.
+.git
+*.log
+**/__pycache__/
+.DS_Store
