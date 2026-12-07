@@ -160,6 +160,13 @@ tftp:
   #   filename: ipxe-x64.efi
   # - url: https://boot-operator.runtime.qa-de-1/ipxe-arm64.efi
   #   filename: ipxe-arm64.efi
+  # bootScripts serves inline files over TFTP: each filename maps to its literal content,
+  # mounted into the /ipxe root alongside the baked-in binary. Use for static scripts
+  # (e.g. switch ZTP agents). Pair with oob.tftpFiles to advertise the filename.
+  bootScripts: {}
+  #   bootscript.py: |
+  #     #!/bin/env python
+  #     # ... switch bootscript content ...
 
 # webhook configures the Subnet validating admission webhook.
 webhook:

@@ -19,6 +19,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if and .Values.tftp.enabled .Values.tftp.bootScripts }}
+        checksum/bootscripts: {{ include (print $.Template.BasePath "/configmap-bootscripts.yaml") . | sha256sum }}
+        {{- end }}
       labels:
         {{- include "metaldhcp.selectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
@@ -181,10 +184,18 @@ spec:
             allowPrivilegeEscalation: true
             capabilities:
               add: ["NET_BIND_SERVICE"]
-          {{- if .Values.tftp.ipxeFiles }}
+          {{- if or .Values.tftp.ipxeFiles .Values.tftp.bootScripts }}
           volumeMounts:
+            {{- if .Values.tftp.ipxeFiles }}
             - name: ipxe-override
               mountPath: /ipxe
+            {{- end }}
+            {{- range $filename, $_ := .Values.tftp.bootScripts }}
+            - name: bootscripts
+              mountPath: /ipxe/{{ $filename }}
+              subPath: {{ $filename }}
+              readOnly: true
+            {{- end }}
           {{- end }}
         {{- end }}
         {{- if .Values.networkInit.enabled }}
@@ -230,6 +241,11 @@ spec:
         {{- if and .Values.tftp.enabled .Values.tftp.ipxeFiles }}
         - name: ipxe-override
           emptyDir: {}
+        {{- end }}
+        {{- if and .Values.tftp.enabled .Values.tftp.bootScripts }}
+        - name: bootscripts
+          configMap:
+            name: {{ include "metaldhcp.fullname" . }}-bootscripts
         {{- end }}
         {{- if .Values.remoteAPIServer }}
         - name: remote-kubeconfig
