@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if and .Values.tftp.enabled .Values.tftp.bootScripts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "metaldhcp.fullname" . }}-bootscripts
+  namespace: {{ include "metaldhcp.namespace" . }}
+  labels:
+    {{- include "metaldhcp.labels" . | nindent 4 }}
+data:
+  {{- range $filename, $content := .Values.tftp.bootScripts }}
+  {{ $filename }}: |
+{{ $content | indent 4 }}
+  {{- end }}
+{{- end }}

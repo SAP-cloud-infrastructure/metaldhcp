@@ -233,17 +233,27 @@ sendp(pkt, iface="veth0", verbose=False)
 """
 
 _TFTP_CODE = """\
-import socket, struct
+import socket, struct, sys
+filename = sys.argv[1] if len(sys.argv) > 1 else "snponly.efi"
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.settimeout(5)
-s.sendto(b"\\x00\\x01snponly.efi\\x00octet\\x00", ("127.0.0.1", 69))
-pkt, addr = s.recvfrom(65535)
-opcode = struct.unpack("!H", pkt[:2])[0]
-assert opcode == 3, f"expected DATA (3), got opcode {opcode}"
-data = pkt[4:]
-s.sendto(struct.pack("!HH", 4, struct.unpack("!H", pkt[2:4])[0]), addr)
+s.sendto(b"\\x00\\x01" + filename.encode() + b"\\x00octet\\x00", ("127.0.0.1", 69))
+data = b""
+expected_block = 1
+while True:
+    pkt, addr = s.recvfrom(65535)
+    opcode = struct.unpack("!H", pkt[:2])[0]
+    assert opcode == 3, f"expected DATA (3), got opcode {opcode}: {pkt[4:]!r}"
+    block = struct.unpack("!H", pkt[2:4])[0]
+    assert block == expected_block, f"expected block {expected_block}, got {block}"
+    chunk = pkt[4:]
+    data += chunk
+    s.sendto(struct.pack("!HH", 4, block), addr)
+    expected_block += 1
+    if len(chunk) < 512:  # final (short) block ends the transfer
+        break
 assert len(data) > 0, "empty file"
-print(f"{len(data)} bytes")
+sys.stdout.buffer.write(data)
 """
 
 
@@ -417,8 +427,35 @@ def t_tftp_fetch():
     if "tftpd" not in r.stdout.split():
         print("    SKIP: tftpd container not present (set tftp.enabled=true in dev/values.yaml)")
     else:
-        out = exec_debug(_TFTP_CODE).strip()
-        ok(f"TFTP snponly.efi received ({out})")
+        out = exec_debug(_TFTP_CODE, "snponly.efi")
+        ok(f"TFTP snponly.efi received ({len(out)} bytes)")
+
+
+def t_tftp_bootscript():
+    print("==> TFTP — inline bootscript (tftp.bootScripts) is served from /ipxe")
+    r = kubectl("-n", NS, "get", "pod",
+                "-l", "app.kubernetes.io/name=metaldhcp",
+                "-o", "jsonpath={.items[0].spec.containers[*].name}")
+    if "tftpd" not in r.stdout.split():
+        print("    SKIP: tftpd container not present (set tftp.enabled=true in dev/values.yaml)")
+        return
+    out = exec_debug(_TFTP_CODE, "test-boot.ipxe")
+    if "metaldhcp-bootscript-marker" in out:
+        ok(f"inline bootscript test-boot.ipxe served with expected content ({len(out)} bytes)")
+    else:
+        fail(f"test-boot.ipxe content missing marker — got {out[:200]!r}")
+
+
+def t_tftp_bootscript_select():
+    print("==> tftpFiles — option 60 PXEClient:Arch:00000 → option 67 test-boot.ipxe (inline)")
+    r = dhcp_relay(DELL_MAC, GIADDR_A, vclass="PXEClient:Arch:00000:UNDI:003000")
+    bootfile = r.get("BOOTFILE", "")
+    if not r:
+        fail("no OFFER received for x86-BIOS arch DISCOVER")
+    elif bootfile == "test-boot.ipxe":
+        ok(f"option 67 bootfile={bootfile} selected by vendor class (inline bootscript)")
+    else:
+        fail(f"option 67 bootfile={bootfile!r} — expected test-boot.ipxe")
 
 
 def t_filter_admit():
@@ -553,6 +590,8 @@ TESTS = {
     "publish-static":   ("publishStaticLeases creates CRs at startup without DHCP traffic", t_publish_static_leases),
     "options":          ("OFFER carries DNS, domain, NTP options", t_options),
     "tftp-fetch":       ("tftpd sidecar serves snponly.efi", t_tftp_fetch),
+    "tftp-bootscript":  ("Inline tftp.bootScripts file is served over TFTP", t_tftp_bootscript),
+    "tftp-bootscript-select": ("Vendor class Arch:00000 selects the inline test-boot.ipxe", t_tftp_bootscript_select),
     "tftp-x64":         ("Vendor class Arch:00007 selects snponly.efi", t_tftp_x64),
     "tftp-arm64":       ("Vendor class Arch:00014 selects ipxe-arm64.efi", t_tftp_arm64),
     "tftp-fallback":    ("Unmatched vendor class selects fallback.efi", t_tftp_fallback),

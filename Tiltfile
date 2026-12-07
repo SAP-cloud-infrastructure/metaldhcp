@@ -34,6 +34,14 @@ docker_build(
     ".",
     dockerfile="Dockerfile.dev",
     build_args={"TARGETARCH": arch, "TARGETOS": "linux"},
+    # Only the image build inputs — restricts both the build context and Tilt's file
+    # watch, so editing chart/, openspec/, docs, or writing logs doesn't rebuild the
+    # image. Chart changes still redeploy via the helm() watch below.
+    only=[
+        "go.mod", "go.sum", "main.go", "webhook.go",
+        "cmd", "plugins", "internal", "api",
+        "dev/ipxe-stub",
+    ],
 )
 k8s_yaml(helm(
     "./chart/metaldhcp",

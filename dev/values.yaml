@@ -66,6 +66,8 @@ oob:
       filename: snponly.efi
     - vendorClass: "PXEClient:Arch:00014"  # ARM64 UEFI → distinct name (selection-only, no binary)
       filename: ipxe-arm64.efi
+    - vendorClass: "PXEClient:Arch:00000"  # x86 BIOS → inline bootscript (tftp.bootScripts)
+      filename: test-boot.ipxe
     - filename: fallback.efi                # fallback for all other architectures (selection-only)
 
 debug:
@@ -76,3 +78,10 @@ debug:
 tftp:
   enabled: true
   nbpFilename: snponly.efi
+  # Inline bootscripts (tftp.bootScripts) are mounted as individual files into /ipxe via
+  # subPath, so they coexist with the baked-in snponly.efi (no directory override).
+  bootScripts:
+    test-boot.ipxe: |
+      #!ipxe
+      # metaldhcp-bootscript-marker
+      echo inline bootscript served over tftp

@@ -66,9 +66,10 @@ Run or list individual scenarios by name, feature group, or glob:
 
 This sends: a direct udhcpc request, two scapy packets with `giaddr` set (one per pool),
 a static-lease request, an unmatched relay (expects a `NoPoolFound` Warning event), a
-raw TFTP fetch of `snponly.efi` from the tftpd sidecar, and a DISCOVER that asserts
-option 54 (server identifier) equals the LoadBalancer VIP. It prints the resulting
-`Lease` table after the DHCP scenarios.
+raw TFTP fetch of `snponly.efi` from the tftpd sidecar, a fetch of an inline
+`tftp.bootScripts` file (`test-boot.ipxe`) asserting its content reached `/ipxe`, and a
+DISCOVER that asserts option 54 (server identifier) equals the LoadBalancer VIP. It
+prints the resulting `Lease` table after the DHCP scenarios.
 
 The scapy scenarios use OUIs from real server vendors (Dell, HPE, Lenovo) so the
 `VENDOR` column is populated in `kubectl get leases -o wide`. The MAC prefixes are

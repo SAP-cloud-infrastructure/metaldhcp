@@ -78,6 +78,10 @@ chart-lint: ## Lint and render the Helm chart.
 	helm template metaldhcp ./chart/metaldhcp > /dev/null
 	helm template metaldhcp ./chart/metaldhcp -f dev/values.yaml > /dev/null
 
+.PHONY: chart-test
+chart-test: ## Run Helm chart unit tests (requires the helm-unittest plugin).
+	helm unittest ./chart/metaldhcp
+
 KIND_CLUSTER_NAME ?= metaldhcp
 KIND_REGISTRY_PORT ?= 5001
 

@@ -1,0 +1,162 @@
+suite: tftp.bootScripts inline delivery
+templates:
+  - templates/deployment.yaml
+  - templates/configmap-bootscripts.yaml
+  - templates/configmap.yaml  # loaded so deployment's checksum/config include resolves
+release:
+  name: metaldhcp
+set:
+  externalIP: "10.0.0.1"
+  networkInit.enabled: false  # keep container/volume layout minimal and predictable
+tests:
+  - it: renders no bootscripts resources when bootScripts is unset
+    set:
+      tftp.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-bootscripts.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: bootscripts
+          any: true
+        template: templates/deployment.yaml
+
+  - it: lays each inline file into /ipxe via subPath, not a directory override
+    set:
+      tftp.enabled: true
+      tftp.bootScripts:
+        bootscript.py: |
+          print("hi")
+        foo.cfg: |
+          a=b
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/configmap-bootscripts.yaml
+      - isKind:
+          of: ConfigMap
+        template: templates/configmap-bootscripts.yaml
+      - equal:
+          path: metadata.name
+          value: metaldhcp-bootscripts
+        template: templates/configmap-bootscripts.yaml
+      - isNotNullOrEmpty:
+          path: data["bootscript.py"]
+        template: templates/configmap-bootscripts.yaml
+      - isNotNullOrEmpty:
+          path: data["foo.cfg"]
+        template: templates/configmap-bootscripts.yaml
+      # tftpd (container index 1) mounts each file individually into /ipxe
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: bootscripts
+            mountPath: /ipxe/bootscript.py
+            subPath: bootscript.py
+            readOnly: true
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: bootscripts
+            configMap:
+              name: metaldhcp-bootscripts
+        template: templates/deployment.yaml
+      - isNotNullOrEmpty:
+          path: spec.template.metadata.annotations["checksum/bootscripts"]
+        template: templates/deployment.yaml
+      # no directory override: the baked-in /ipxe is not shadowed by an emptyDir
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: ipxe-override
+          any: true
+        template: templates/deployment.yaml
+      - isNullOrEmpty:
+          path: spec.template.spec.initContainers
+        template: templates/deployment.yaml
+
+  - it: leaves the ipxeFiles path untouched and emits no bootscripts resources
+    set:
+      tftp.enabled: true
+      tftp.ipxeFiles:
+        - url: https://example/ipxe-x64.efi
+          filename: ipxe-x64.efi
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-bootscripts.yaml
+      - contains:
+          path: spec.template.spec.initContainers
+          content:
+            name: fetch-ipxe
+          any: true
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ipxe-override
+            emptyDir: {}
+        template: templates/deployment.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: bootscripts
+          any: true
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/bootscripts"]
+        template: templates/deployment.yaml
+
+  - it: serves both ipxeFiles (emptyDir) and bootScripts (subPath) together
+    set:
+      tftp.enabled: true
+      tftp.ipxeFiles:
+        - url: https://example/ipxe-x64.efi
+          filename: ipxe-x64.efi
+      tftp.bootScripts:
+        bootscript.py: |
+          print("hi")
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/configmap-bootscripts.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ipxe-override
+            emptyDir: {}
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: ipxe-override
+            mountPath: /ipxe
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: bootscripts
+            mountPath: /ipxe/bootscript.py
+            subPath: bootscript.py
+            readOnly: true
+        template: templates/deployment.yaml
+
+  - it: emits nothing when tftp is disabled even if bootScripts is set
+    set:
+      tftp.enabled: false
+      tftp.bootScripts:
+        bootscript.py: |
+          print("hi")
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-bootscripts.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: bootscripts
+          any: true
+        template: templates/deployment.yaml
