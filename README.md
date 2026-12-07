@@ -137,6 +137,20 @@ For static, version-controlled content (e.g. a switch zero-touch bootscript), se
 `/ipxe` alongside the baked-in binary and served over TFTP, so no external hosting is
 needed. Pair with `oob.tftpFiles` the same way to advertise it.
 
+```yaml
+tftp:
+  enabled: true
+  bootScripts:
+    bootscript.py: |
+      #!/bin/env python
+      # ... switch zero-touch provisioning agent ...
+
+oob:
+  tftpFiles:
+    - vendorClass: "PXEClient:Arch:00000"  # match the booting switch's option 60
+      filename: bootscript.py                     # advertised as option 67
+```
+
 **Firewall requirement**: UDP/69 must be permitted from the OOB subnet to the
 LoadBalancer IP. This is a deployment prerequisite and is not enforced by the chart.
 
