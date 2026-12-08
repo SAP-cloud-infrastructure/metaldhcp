@@ -81,6 +81,7 @@ _Appears in:_
 | `clientID` _string_ | ClientID is the DHCPv4 client identifier (option 61) from the request, if present. |  |  |
 | `hostname` _string_ | Hostname is the client hostname, either from option 12 in the request or from a<br />static lease config entry. |  |  |
 | `leaseExpiresAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.30/#time-v1-meta)_ | LeaseExpiresAt is the absolute time at which this lease expires (now + leaseTime at<br />the moment the offer was sent). Updated on every re-lease. |  |  |
+| `renewedAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.30/#time-v1-meta)_ | RenewedAt is the time of the most recent DHCP REQUEST that wrote this lease. Updated<br />on every re-lease, including static leases (which carry no leaseExpiresAt), so an<br />active lease can be told apart from a dormant one. |  |  |
 
 
 #### StaticLease

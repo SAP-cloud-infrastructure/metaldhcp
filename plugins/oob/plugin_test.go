@@ -158,6 +158,7 @@ var _ = Describe("OOB plugin handler4", func() {
 		Eventually(Object(lease)).Should(SatisfyAll(
 			HaveField("Spec.MACAddress", mac.String()),
 			HaveField("Spec.IP", out.YourIPAddr.String()),
+			HaveField("Spec.RenewedAt", Not(BeNil())),
 		))
 	})
 
@@ -283,6 +284,7 @@ var _ = Describe("OOB plugin handler4", func() {
 		Eventually(ctx, Object(lease)).Should(SatisfyAll(
 			HaveField("Spec.IP", staticIP),
 			HaveField("Spec.Hostname", staticHN),
+			HaveField("Spec.RenewedAt", Not(BeNil())),
 		))
 	})
 
@@ -728,6 +730,7 @@ var _ = Describe("OOB plugin handler4", func() {
 		Eventually(ctx, Object(lease)).Should(SatisfyAll(
 			HaveField("Spec.IP", staticIP),
 			HaveField("Spec.Hostname", staticHN),
+			HaveField("Spec.RenewedAt", Not(BeNil())),
 		))
 	})
 

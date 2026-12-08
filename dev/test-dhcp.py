@@ -9,7 +9,9 @@
 import argparse
 import fnmatch
 import ipaddress
+import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -413,6 +415,13 @@ def t_lease_record():
         else:
             fail(f"{label}: Lease {lease_name} not found or ip mismatch"
                  f" (got '{lease_ip}', expected '{ip}')")
+        rr = kubectl("-n", NS, "get", "dl", lease_name,
+                     "-o", "jsonpath={.spec.renewedAt}")
+        renewed = rr.stdout.strip()
+        if renewed:
+            ok(f"{label}: Lease {lease_name} .spec.renewedAt={renewed}")
+        else:
+            fail(f"{label}: Lease {lease_name} .spec.renewedAt is empty")
 
     check_lease("Dell",   DELL_MAC,   GIADDR_A)
     check_lease("HPE",    HPE_MAC,    GIADDR_B)
@@ -573,6 +582,79 @@ def t_publish_static_leases():
     check_static_lease("clientId static", "192-168-100-201", expected_cid=CID_STATIC_CLIENT)
 
 
+def t_renewed_at():
+    print("==> renewedAt — empty when a static lease is added to a subnet, set once requested")
+    subnet_cr = "subnet-192-168-100-0-24"  # cidrToCRName("192.168.100.0/24")
+
+    # A fresh locally-administered MAC + a static IP outside the dynamic range (.10-.100),
+    # so the entry is new to the running server's in-memory statics map on every run.
+    mac = "02:%02x:%02x:%02x:%02x:%02x" % tuple(random.randint(0, 255) for _ in range(5))
+    ip = f"192.168.100.{random.randint(210, 250)}"
+    lease_name = ip.replace(".", "-")
+    hostname = "node-test-static"
+
+    # Append the static lease to the externally-synced Subnet CR. Capture the original
+    # list so cleanup restores the CR exactly.
+    r = kubectl("-n", NS, "get", "sn", subnet_cr, "-o", "json")
+    if r.returncode != 0:
+        fail(f"could not read Subnet {subnet_cr}: {r.stderr.strip()}")
+        return
+    orig = json.loads(r.stdout).get("spec", {}).get("staticLeases", [])
+    desired = orig + [{"mac": mac, "ip": ip, "hostname": hostname}]
+    kubectl("-n", NS, "patch", "sn", subnet_cr, "--type=merge",
+            "-p", json.dumps({"spec": {"staticLeases": desired}}))
+
+    try:
+        # A DISCOVER makes the server seed the new static and publish its Lease CR via the
+        # config path (renewed=false), without stamping renewedAt — only a REQUEST does that.
+        off = dhcp_relay(mac, GIADDR_A)
+        if off.get("YIADDR", "") != ip:
+            fail(f"seed: DISCOVER for {mac} offered {off.get('YIADDR', '')!r} — expected {ip}")
+            return
+
+        renewed = None
+        for _ in range(30):
+            r = kubectl("-n", NS, "get", "dl", lease_name,
+                        "-o", "jsonpath={.spec.renewedAt}", "--ignore-not-found")
+            if r.stdout.strip() or _lease_exists(lease_name):
+                renewed = r.stdout.strip()
+                break
+            time.sleep(1)
+        if renewed is None:
+            fail(f"added static Lease {lease_name} was not published")
+            return
+        if renewed == "":
+            ok(f"added static Lease {lease_name} has empty .spec.renewedAt")
+        else:
+            fail(f"added static Lease {lease_name} .spec.renewedAt={renewed!r} — expected empty")
+        print("    --- after seed (no DHCP REQUEST yet) ---")
+        print(kubectl("-n", NS, "get", "dl", lease_name, "-o", "wide").stdout.rstrip())
+
+        # Now actually request the IP from that MAC and confirm renewedAt is stamped.
+        ack = dhcp_request_relay(mac, GIADDR_A)
+        if ack.get("YIADDR", "") != ip:
+            fail(f"renew: REQUEST for {mac} ACKed {ack.get('YIADDR', '')!r} — expected {ip}")
+            return
+        r = kubectl("-n", NS, "get", "dl", lease_name, "-o", "jsonpath={.spec.renewedAt}")
+        renewed = r.stdout.strip()
+        if renewed:
+            ok(f"after REQUEST, Lease {lease_name} .spec.renewedAt={renewed}")
+        else:
+            fail(f"after REQUEST, Lease {lease_name} .spec.renewedAt is still empty")
+        print("    --- after REQUEST ---")
+        print(kubectl("-n", NS, "get", "dl", lease_name, "-o", "wide").stdout.rstrip())
+    finally:
+        kubectl("-n", NS, "patch", "sn", subnet_cr, "--type=merge",
+                "-p", json.dumps({"spec": {"staticLeases": orig}}))
+        kubectl("-n", NS, "delete", "dl", lease_name, "--ignore-not-found")
+
+
+def _lease_exists(lease_name):
+    r = kubectl("-n", NS, "get", "dl", lease_name,
+                "-o", "jsonpath={.metadata.name}", "--ignore-not-found")
+    return r.stdout.strip() == lease_name
+
+
 # Ordered registry: name -> (description, function). "all" runs these in order.
 # Names are grouped by feature (feature or feature-detail) so a partial token like
 # "tftp", "pool", "static", "filter", "lease" or "ipxe" selects the whole group.
@@ -588,6 +670,7 @@ TESTS = {
     "lease-idempotent": ("Dell MAC re-lease returns the same IP", t_lease_idempotent),
     "lease-record":     ("REQUEST creates a Lease CR per MAC", t_lease_record),
     "publish-static":   ("publishStaticLeases creates CRs at startup without DHCP traffic", t_publish_static_leases),
+    "renewed-at":       ("renewedAt is empty when a static is added, set after a REQUEST", t_renewed_at),
     "options":          ("OFFER carries DNS, domain, NTP options", t_options),
     "tftp-fetch":       ("tftpd sidecar serves snponly.efi", t_tftp_fetch),
     "tftp-bootscript":  ("Inline tftp.bootScripts file is served over TFTP", t_tftp_bootscript),
