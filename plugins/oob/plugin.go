@@ -288,7 +288,7 @@ func (k *K8sClient) handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 	}
 	if req.MessageType() == dhcpv4.MessageTypeRequest {
 		if isStaticLease {
-			if err := k.applyStaticLease(ctx, mac, clientID, leaseIP, subnetMask, gateway, hostname); err != nil {
+			if err := k.applyStaticLease(ctx, mac, clientID, leaseIP, subnetMask, gateway, hostname, true); err != nil {
 				log.Errorf("Failed to record static Lease for MAC %s: %s", mac, err)
 			}
 		} else {

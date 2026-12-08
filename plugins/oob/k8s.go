@@ -287,7 +287,7 @@ func (k *K8sClient) seedStaticLeases(ctx context.Context, leases []api.StaticLea
 			k.statics[cidKey] = entry
 			log.Infof("Static lease: clientId %s → %s", sl.ClientId, sl.IP)
 			if k.publishStaticLeases {
-				if err := k.applyStaticLease(ctx, nil, sl.ClientId, ip.To4(), mask, gateway, sl.Hostname); err != nil {
+				if err := k.applyStaticLease(ctx, nil, sl.ClientId, ip.To4(), mask, gateway, sl.Hostname, false); err != nil {
 					log.Warningf("Failed to publish Lease for clientId %s: %v", sl.ClientId, err)
 				}
 			}
@@ -307,7 +307,7 @@ func (k *K8sClient) seedStaticLeases(ctx context.Context, leases []api.StaticLea
 		k.statics[macKey] = entry
 		log.Infof("Static lease: MAC %s → %s", sl.MAC, sl.IP)
 		if k.publishStaticLeases {
-			if err := k.applyStaticLease(ctx, mac, "", ip.To4(), mask, gateway, sl.Hostname); err != nil {
+			if err := k.applyStaticLease(ctx, mac, "", ip.To4(), mask, gateway, sl.Hostname, false); err != nil {
 				log.Warningf("Failed to publish Lease for MAC %s: %v", sl.MAC, err)
 			}
 		}
@@ -531,10 +531,13 @@ func (k *K8sClient) oobSubnetPools(ctx context.Context) ([]allocator.Pool, error
 	return pools, nil
 }
 
-// applyStaticLease upserts a Lease CR for a static lease entry without DHCP traffic.
-// When mac is non-nil it is stored in MACAddress; for clientId-only entries MACAddress is
-// left empty. leaseTime is always zero so the CR carries no expiry and is never reclaimed.
-func (k *K8sClient) applyStaticLease(ctx context.Context, mac net.HardwareAddr, clientID string, ip net.IP, mask net.IPMask, gateway, hostname string) error {
+// applyStaticLease upserts a Lease CR for a static lease entry. When mac is non-nil it is
+// stored in MACAddress; for clientId-only entries MACAddress is left empty. leaseTime is
+// always zero so the CR carries no expiry and is never reclaimed. renewed reports whether
+// this write is driven by a DHCP REQUEST (true) rather than seeding from config (false):
+// only a REQUEST stamps renewedAt, so a seeded-but-never-contacted static lease keeps an
+// empty renewedAt and can be told apart from one in active use.
+func (k *K8sClient) applyStaticLease(ctx context.Context, mac net.HardwareAddr, clientID string, ip net.IP, mask net.IPMask, gateway, hostname string, renewed bool) error {
 	var macStr string
 	if mac != nil {
 		macStr = mac.String()
@@ -550,6 +553,10 @@ func (k *K8sClient) applyStaticLease(ctx context.Context, mac net.HardwareAddr, 
 		lease.Spec.Hostname = hostname
 		lease.Spec.LeaseTime = nil
 		lease.Spec.LeaseExpiresAt = nil
+		if renewed {
+			now := metav1.Now()
+			lease.Spec.RenewedAt = &now
+		}
 	}
 	lease := &metaldhcpv1alpha1.Lease{ObjectMeta: metav1.ObjectMeta{Name: leaseObjectName(ip)}}
 	result, err := controllerutil.CreateOrPatch(ctx, k.Client, lease, func() error {
@@ -579,6 +586,8 @@ func (k *K8sClient) applyLease(ctx context.Context, mac net.HardwareAddr, ip net
 			expires := metav1.NewTime(time.Now().Add(leaseTime))
 			lease.Spec.LeaseExpiresAt = &expires
 		}
+		now := metav1.Now()
+		lease.Spec.RenewedAt = &now
 		if vendor != "" {
 			if lease.Annotations == nil {
 				lease.Annotations = make(map[string]string)

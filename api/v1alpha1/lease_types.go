@@ -22,6 +22,7 @@ import (
 // +kubebuilder:printcolumn:name="Hostname",type=string,JSONPath=`.spec.hostname`
 // +kubebuilder:printcolumn:name="Gateway",type=string,JSONPath=`.spec.gateway`,priority=1
 // +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=`.spec.leaseExpiresAt`
+// +kubebuilder:printcolumn:name="Renewed",type=string,JSONPath=`.spec.renewedAt`,priority=1
 // +kubebuilder:printcolumn:name="Vendor",type=string,JSONPath=`.metadata.annotations['dhcp\.metal\.ironcore\.dev/vendor']`,priority=1
 // +kubebuilder:selectablefield:JSONPath=`.spec.macAddress`
 // +kubebuilder:selectablefield:JSONPath=`.spec.ip`
@@ -58,6 +59,11 @@ type LeaseSpec struct {
 	// LeaseExpiresAt is the absolute time at which this lease expires (now + leaseTime at
 	// the moment the offer was sent). Updated on every re-lease.
 	LeaseExpiresAt *metav1.Time `json:"leaseExpiresAt,omitempty"`
+
+	// RenewedAt is the time of the most recent DHCP REQUEST that wrote this lease. Updated
+	// on every re-lease, including static leases (which carry no leaseExpiresAt), so an
+	// active lease can be told apart from a dormant one.
+	RenewedAt *metav1.Time `json:"renewedAt,omitempty"`
 }
 
 // +kubebuilder:object:root=true
