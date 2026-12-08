@@ -320,9 +320,10 @@ func (k *K8sClient) handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 		return resp, true // stop chain; nbp must not run for iPXE phase
 	}
 
-	// tftpFiles configured: oob owns options 66/67 for phase 1. Select a bootfile by
-	// matching option 60 (vendor class) prefix; set options 66/67 on a hit, log a warning
-	// on a miss. Either way the chain stops so nbp cannot inject a global default.
+	// tftpFiles configured: oob owns options 66/67 for phase 1 when it can resolve a file.
+	// Select a bootfile by matching option 60 (vendor class) prefix, else the fallback entry.
+	// On a hit, set options 66/67 and stop the chain. On no match and no fallback, defer to
+	// nbp (do NOT stop the chain) so a non-matching client still gets a bootfile downstream.
 	if len(k.tftpFiles) > 0 {
 		filename := selectTFTPFile(k.tftpFiles, classID)
 		if filename != "" {
@@ -331,10 +332,9 @@ func (k *K8sClient) handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 			}
 			resp.Options.Update(dhcpv4.OptBootFileName(filename))
 			log.Infof("← OFFER %s mac=%s yiaddr=%s tftp=%q class=%q", req.MessageType(), mac, leaseIP, filename, classID)
-		} else {
-			log.Warningf("← OFFER %s mac=%s yiaddr=%s: no tftpFiles match for class=%q and no fallback", req.MessageType(), mac, leaseIP, classID)
+			return resp, true // stop chain; oob owns 66/67 for this client
 		}
-		return resp, true // stop chain; oob owns 66/67 when tftpFiles is set
+		log.Infof("← OFFER %s mac=%s yiaddr=%s: no tftpFiles match for class=%q, deferring to nbp", req.MessageType(), mac, leaseIP, classID)
 	}
 
 	// Phase 1 (PXEClient) or plain DHCP: nbp handles TFTP options (66/67) downstream.

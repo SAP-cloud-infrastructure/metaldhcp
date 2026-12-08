@@ -115,7 +115,7 @@ var _ = Describe("OOB plugin handler4 tftpFiles selection", func() {
 			"ARM64 class must select its own file, not the x64 entry or the fallback")
 	})
 
-	It("stops the chain without setting 66/67 when no entry matches and no fallback", func(ctx SpecContext) {
+	It("defers to nbp (continues the chain) without setting 66/67 when no entry matches and no fallback", func(ctx SpecContext) {
 		h := buildPlugin(api.OOBConfig{
 			ServerIP:  serverIP,
 			Subnets:   []api.Subnet{{CIDR: cidr, Gateway: gateway}},
@@ -128,10 +128,32 @@ var _ = Describe("OOB plugin handler4 tftpFiles selection", func() {
 		req, resp := discoverRelayWithClass(mac, gi, archARM64)
 
 		out, stop := h(req, resp)
-		Expect(stop).To(BeTrue(), "chain stops whenever tftpFiles is non-empty")
+		Expect(stop).To(BeFalse(), "no match and no fallback must defer to nbp, not leave the client without a bootfile")
 		Expect(out).NotTo(BeNil())
 		Expect(out.Options.Get(dhcpv4.OptionBootfileName)).To(BeEmpty())
 		Expect(out.Options.Get(dhcpv4.OptionTFTPServerName)).To(BeEmpty())
+	})
+
+	It("uses the fallback entry and stops the chain when no vendorClass matches", func(ctx SpecContext) {
+		h := buildPlugin(api.OOBConfig{
+			ServerIP: serverIP,
+			Subnets:  []api.Subnet{{CIDR: cidr, Gateway: gateway}},
+			TFTPFiles: []api.TFTPFile{
+				{VendorClass: archX64, Filename: "ipxe-x64.efi"},
+				{Filename: "snponly.efi"},
+			},
+		})
+
+		mac, err := net.ParseMAC(dellMAC)
+		Expect(err).NotTo(HaveOccurred())
+		deferDeleteLease(mac)
+		req, resp := discoverRelayWithClass(mac, gi, archARM64)
+
+		out, stop := h(req, resp)
+		Expect(stop).To(BeTrue(), "an explicit fallback entry is a match — oob owns 66/67 and stops the chain")
+		Expect(out).NotTo(BeNil())
+		Expect(dhcpv4.GetString(dhcpv4.OptionBootfileName, out.Options)).To(Equal("snponly.efi"))
+		Expect(dhcpv4.GetString(dhcpv4.OptionTFTPServerName, out.Options)).To(Equal(serverIP))
 	})
 
 	It("does not set 66/67 and continues the chain when tftpFiles is empty", func(ctx SpecContext) {
