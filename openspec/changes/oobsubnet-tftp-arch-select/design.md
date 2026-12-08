@@ -42,15 +42,17 @@ The binary set is a deployment property, not a subnet property. A given metaldhc
 always serves the same architecture mix regardless of which pool a client lands in.
 Keeping it global avoids CRD and reconcile changes.
 
-### 3. Stop the chain whenever tftpFiles is non-empty
+### 3. Stop the chain only when a filename is resolved
 
-When tftpFiles is configured, the oob plugin takes full ownership of options 66/67: it
-sets them if a match (or fallback) is found, and sets nothing if neither is found.
-Either way it stops the chain so nbp cannot inject a global default.
+When tftpFiles is configured, the oob plugin owns options 66/67 for any client it can
+resolve a file for: on a vendorClass match or the fallback entry it sets 66/67 and stops
+the chain so nbp cannot overwrite the result.
 
-Operator intent is explicit: if you configure tftpFiles, you own the entire bootfile
-selection. Unknown clients with no match and no fallback receive no bootfile option —
-this is intentional and surfaced by the absence of a fallback entry.
+When no entry matches and there is no fallback, the oob plugin sets neither option and
+does NOT stop the chain — it defers to the downstream nbp plugin, which serves its
+built-in default (snponly.efi). This way a non-matching client (e.g. a server on an
+instance whose tftpFiles only lists switch classes) still receives a bootfile instead of
+none.
 
 ### 4. Prefix match on option 60
 
@@ -87,10 +89,11 @@ if len(k.tftpFiles) > 0 {
     if filename != "" {
         resp.Options.Update(dhcpv4.OptTFTPServerName(k.serverIP))
         resp.Options.Update(dhcpv4.OptBootFileName(filename))
+        return resp, true  // stop chain; oob owns 66/67 for this client
     }
-    return resp, true  // stop chain; oob owns 66/67 when tftpFiles is set
+    // no match, no fallback: fall through so nbp serves its built-in default
 }
-return resp, false  // tftpFiles empty: nbp runs as before
+return resp, false  // no tftpFiles match (or tftpFiles empty): nbp runs as before
 ```
 
 `selectTFTPFile` iterates tftpFiles in order, returns the first match whose VendorClass
