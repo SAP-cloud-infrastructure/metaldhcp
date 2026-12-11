@@ -211,16 +211,20 @@ func (k *K8sClient) handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 			switch pool.Mode {
 			case "allow":
 				macMatch := slices.ContainsFunc(pool.MacList, func(m string) bool { return helper.NormalizeMACString(m) == macKey })
-				cidMatch := clientID != "" && slices.Contains(pool.ClientIdList, normalizeClientID(clientID))
+				cidMatch := clientID != "" && slices.ContainsFunc(pool.ClientIdList, func(configured string) bool {
+					return normalizeClientID(clientID) == normalizeClientID(configured)
+				})
 				if !macMatch && !cidMatch {
-					log.Infof("← DROP %s mac=%s: not in macList/clientIdList for subnet %s (allow)", req.MessageType(), mac, pool.CIDR)
+					log.Infof("← DROP %s mac=%s clientId=%s: not in macList/clientIdList for subnet %s (allow)", req.MessageType(), mac, clientIDForLog(clientID), pool.CIDR)
 					return nil, true
 				}
 			case "deny":
 				macMatch := slices.ContainsFunc(pool.MacList, func(m string) bool { return helper.NormalizeMACString(m) == macKey })
-				cidMatch := clientID != "" && slices.Contains(pool.ClientIdList, normalizeClientID(clientID))
+				cidMatch := clientID != "" && slices.ContainsFunc(pool.ClientIdList, func(configured string) bool {
+					return normalizeClientID(clientID) == normalizeClientID(configured)
+				})
 				if macMatch || cidMatch {
-					log.Infof("← DROP %s mac=%s: in macList/clientIdList for subnet %s (deny)", req.MessageType(), mac, pool.CIDR)
+					log.Infof("← DROP %s mac=%s clientId=%s: in macList/clientIdList for subnet %s (deny)", req.MessageType(), mac, clientIDForLog(clientID), pool.CIDR)
 					return nil, true
 				}
 			}
@@ -360,6 +364,24 @@ func selectTFTPFile(files []api.TFTPFile, classID string) string {
 		}
 	}
 	return ""
+}
+
+// clientIDForLog decodes a hex-encoded client-id to a human-readable string.
+// If the bytes are printable ASCII it returns the ASCII string; otherwise returns the hex as-is.
+func clientIDForLog(hexClientID string) string {
+	if hexClientID == "" {
+		return ""
+	}
+	b, err := hex.DecodeString(hexClientID)
+	if err != nil {
+		return hexClientID
+	}
+	for _, c := range b {
+		if c < 0x20 || c > 0x7e {
+			return hexClientID
+		}
+	}
+	return string(b)
 }
 
 // clientIdentifier returns the DHCPv4 client identifier (option 61) as a hex string, or "" when

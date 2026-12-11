@@ -23,11 +23,18 @@ DELL_MAC   = "18:66:da:00:11:01"   # Dell
 HPE_MAC    = "04:09:73:00:11:02"   # Hewlett Packard Enterprise
 LENOVO_MAC = "10:c5:95:00:11:03"   # Lenovo — MAC static lease → 192.168.100.200
 
-CID_MAC           = "de:ad:be:ef:00:01"  # MAC not in any macList
-CID_STATIC_CLIENT = "ff0102aabb"          # clientId static lease → 192.168.100.201
-CID_FILTER_CLIENT = "cc0304ddee"          # in clientIdList, no static lease → dynamic IP
-UNKNOWN_MAC       = "de:ad:be:ef:ff:ff"  # not in any macList
-UNKNOWN_CLIENT    = "aabbccddeeff"        # not in clientIdList
+CID_MAC            = "de:ad:be:ef:00:01"  # MAC not in any macList
+CID_FILTER_CLIENT  = "cc0304ddee"          # in clientIdList, no static lease → dynamic IP
+UNKNOWN_MAC        = "de:ad:be:ef:ff:ff"  # not in any macList
+UNKNOWN_CLIENT     = "aabbccddeeff"        # not in clientIdList
+
+# Path 1: config stores ASCII "TESTSERIAL"; client sends those same ASCII bytes on the wire.
+CID_STATIC_ASCII        = "TESTSERIAL"
+CID_STATIC_ASCII_WIRE   = CID_STATIC_ASCII.encode().hex()   # 5445535453455249414c
+
+# Path 2: config stores hex "5445535453455249414c32" (= "TESTSERIAL2" encoded); client sends TESTSERIAL2 bytes.
+CID_STATIC_HEX_SERIAL   = "TESTSERIAL2"
+CID_STATIC_HEX_WIRE     = CID_STATIC_HEX_SERIAL.encode().hex()  # 5445535453455249414c32 == the config value
 
 GIADDR_A = "192.168.100.50"  # relay IP for pool 192.168.100.0/24
 GIADDR_B = "10.0.2.50"       # relay IP for pool 10.0.2.0/24
@@ -479,14 +486,25 @@ def t_filter_admit():
 
 
 def t_static_cid():
-    print("==> clientId static lease — clientId ff0102aabb should get 192.168.100.201")
-    ip = dhcp_relay(CID_MAC, GIADDR_A, cid=CID_STATIC_CLIENT).get("YIADDR", "")
+    print("==> clientId static lease (ASCII config) — TESTSERIAL bytes → 192.168.100.201")
+    ip = dhcp_relay(CID_MAC, GIADDR_A, cid=CID_STATIC_ASCII_WIRE).get("YIADDR", "")
     if not ip:
-        fail("no OFFER for clientId static lease")
+        fail("no OFFER for ASCII clientId static lease")
     elif ip == "192.168.100.201":
-        ok(f"yiaddr {ip} matches clientId static lease")
+        ok(f"yiaddr {ip} matches ASCII clientId static lease")
     else:
         fail(f"yiaddr {ip} — expected 192.168.100.201")
+
+
+def t_static_ascii_cid():
+    print("==> clientId static lease (hex config) — TESTSERIAL2 bytes → 192.168.100.202")
+    ip = dhcp_relay(CID_MAC, GIADDR_A, cid=CID_STATIC_HEX_WIRE).get("YIADDR", "")
+    if not ip:
+        fail("no OFFER for hex-config clientId static lease")
+    elif ip == "192.168.100.202":
+        ok(f"yiaddr {ip} matches hex-config clientId static lease")
+    else:
+        fail(f"yiaddr {ip} — expected 192.168.100.202")
 
 
 def t_filter_drop():
@@ -578,8 +596,9 @@ def t_publish_static_leases():
         else:
             ok(f"{label}: Lease {lease_name} present (mac={got_mac!r} cid={got_cid!r})")
 
-    check_static_lease("MAC static",      "192-168-100-200", expected_mac=LENOVO_MAC)
-    check_static_lease("clientId static", "192-168-100-201", expected_cid=CID_STATIC_CLIENT)
+    check_static_lease("MAC static",          "192-168-100-200", expected_mac=LENOVO_MAC)
+    check_static_lease("clientId ASCII config", "192-168-100-201", expected_cid=CID_STATIC_ASCII)
+    check_static_lease("clientId hex config",   "192-168-100-202", expected_cid=CID_STATIC_HEX_WIRE)
 
 
 def t_renewed_at():
@@ -667,6 +686,7 @@ TESTS = {
     "filter-drop":      ("Unknown MAC and clientId get no OFFER", t_filter_drop),
     "static-mac":       ("MAC static lease returns its IP", t_static_mac),
     "static-cid":       ("clientId static lease returns its IP", t_static_cid),
+    "static-ascii-cid": ("Plain ASCII clientId in config matches hex-encoded incoming", t_static_ascii_cid),
     "lease-idempotent": ("Dell MAC re-lease returns the same IP", t_lease_idempotent),
     "lease-record":     ("REQUEST creates a Lease CR per MAC", t_lease_record),
     "publish-static":   ("publishStaticLeases creates CRs at startup without DHCP traffic", t_publish_static_leases),
