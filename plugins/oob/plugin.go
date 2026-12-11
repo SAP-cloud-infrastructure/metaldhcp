@@ -385,13 +385,14 @@ func clientIDForLog(hexClientID string) string {
 }
 
 // clientIdentifier returns the DHCPv4 client identifier (option 61) as a hex string, or "" when
-// absent.
+// absent. The first byte of option 61 is a type tag (0x00 = opaque, 0x01 = hardware/MAC); it is
+// stripped before returning, matching how dnsmasq and most DHCP servers expose the identifier.
 func clientIdentifier(req *dhcpv4.DHCPv4) string {
 	raw := req.Options.Get(dhcpv4.OptionClientIdentifier)
-	if len(raw) == 0 {
+	if len(raw) < 2 {
 		return ""
 	}
-	return hex.EncodeToString(raw)
+	return hex.EncodeToString(raw[1:])
 }
 
 // requestHostname returns the hostname from option 12 in the request, or "" when absent.

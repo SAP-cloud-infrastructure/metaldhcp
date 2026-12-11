@@ -25,11 +25,13 @@ const (
 )
 
 // discoverRelayWithClientID is discoverRelay with option 61 set.
+// A type byte of 0x00 (non-hardware) is prepended, as real DHCP clients do per RFC 2132 §9.14.
 func discoverRelayWithClientID(mac net.HardwareAddr, giaddr net.IP, hexID string) (*dhcpv4.DHCPv4, *dhcpv4.DHCPv4) {
 	req, resp := discoverRelay(mac, giaddr)
 	b, err := hex.DecodeString(hexID)
 	Expect(err).NotTo(HaveOccurred())
-	req.Options.Update(dhcpv4.Option{Code: dhcpv4.OptionClientIdentifier, Value: dhcpv4.OptionGeneric{Data: b}})
+	data := append([]byte{0x00}, b...)
+	req.Options.Update(dhcpv4.Option{Code: dhcpv4.OptionClientIdentifier, Value: dhcpv4.OptionGeneric{Data: data}})
 	return req, resp
 }
 
