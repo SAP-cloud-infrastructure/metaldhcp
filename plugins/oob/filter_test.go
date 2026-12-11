@@ -17,6 +17,11 @@ import (
 const (
 	filterClientID = "ff0102aabb"        // hex string fed via option 61
 	filterMAC      = "cc:dd:ee:ff:00:01" // MAC used in clientIdList filter tests
+
+	// filterASCIIClientID is a plain ASCII serial (contains non-hex chars T, S, R).
+	// filterASCIIClientIDHex is its hex encoding, used as the incoming option 61 value.
+	filterASCIIClientID    = "TESTSERIAL"
+	filterASCIIClientIDHex = "5445535453455249414c" // hex("TESTSERIAL")
 )
 
 // discoverRelayWithClientID is discoverRelay with option 61 set.
@@ -121,6 +126,30 @@ var _ = Describe("clientIdList filter", func() {
 			out, drop := h(req, resp)
 			Expect(drop).To(BeTrue())
 			Expect(out).To(BeNil())
+		})
+
+		It("admits when plain ASCII clientId is in clientIdList", func(ctx SpecContext) {
+			h := buildPlugin(api.OOBConfig{Subnets: []api.Subnet{{
+				CIDR: cidr, Gateway: gateway, Mode: "allow",
+				ClientIdList: []string{filterASCIIClientID},
+			}}})
+			deferDeleteLease(mac)
+			req, resp := discoverRelayWithClientID(mac, gi, filterASCIIClientIDHex)
+			out, drop := h(req, resp)
+			Expect(drop).To(BeFalse())
+			Expect(out).NotTo(BeNil())
+		})
+
+		It("admits when hex clientId in list matches ASCII-encoded incoming", func(ctx SpecContext) {
+			h := buildPlugin(api.OOBConfig{Subnets: []api.Subnet{{
+				CIDR: cidr, Gateway: gateway, Mode: "allow",
+				ClientIdList: []string{filterASCIIClientIDHex},
+			}}})
+			deferDeleteLease(mac)
+			req, resp := discoverRelayWithClientID(mac, gi, filterASCIIClientIDHex)
+			out, drop := h(req, resp)
+			Expect(drop).To(BeFalse())
+			Expect(out).NotTo(BeNil())
 		})
 	})
 

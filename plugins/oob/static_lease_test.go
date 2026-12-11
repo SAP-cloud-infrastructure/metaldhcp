@@ -5,6 +5,7 @@ package oob
 
 import (
 	"context"
+	"encoding/hex"
 	"net"
 	"time"
 
@@ -76,6 +77,15 @@ var _ = Describe("seedStaticLeases / lookupStaticLease", func() {
 			entry, ok := k.lookupStaticLease("", "ff0102aabb")
 			Expect(ok).To(BeTrue())
 			Expect(entry.ip.String()).To(Equal("10.0.0.4"))
+		})
+
+		It("matches a plain ASCII serial encoded as hex in the lookup", func() {
+			leases := []api.StaticLease{{ClientId: "TESTSERIAL", IP: "10.0.0.5"}}
+			k.seedStaticLeases(context.Background(), leases, nil, "10.0.0.254", "", nil, "")
+
+			entry, ok := k.lookupStaticLease("", hex.EncodeToString([]byte("TESTSERIAL")))
+			Expect(ok).To(BeTrue())
+			Expect(entry.ip.String()).To(Equal("10.0.0.5"))
 		})
 
 		It("is not found by an unrelated MAC", func() {

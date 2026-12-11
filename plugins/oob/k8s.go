@@ -5,6 +5,7 @@ package oob
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -314,11 +315,25 @@ func (k *K8sClient) seedStaticLeases(ctx context.Context, leases []api.StaticLea
 	}
 }
 
-// normalizeClientID returns the client ID as a lowercase hex string with any leading "0x" stripped.
+// normalizeClientID returns a lowercase hex string suitable for comparison.
+// Values that are already valid hex (even length, all hex chars, after stripping a leading "0x")
+// are returned as-is. All other values are treated as plain ASCII serials and hex-encoded
+// (e.g. "FDO284108U1" → "46444f3238343130385531"). Both forms are accepted in config.
 func normalizeClientID(id string) string {
-	id = strings.ToLower(id)
-	id = strings.TrimPrefix(id, "0x")
-	return id
+	lowered := strings.TrimPrefix(strings.ToLower(id), "0x")
+	if len(lowered)%2 == 0 && len(lowered) > 0 && isAllHex(lowered) {
+		return lowered
+	}
+	return hex.EncodeToString([]byte(id))
+}
+
+func isAllHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (k *K8sClient) lookupStaticLease(macKey, clientID string) (staticEntry, bool) {

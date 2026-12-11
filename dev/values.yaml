@@ -43,9 +43,12 @@ oob:
         - mac: "10:c5:95:00:11:03"
           ip: 192.168.100.200
           hostname: node-direct-static
-        - clientId: "ff0102aabb"
+        - clientId: "TESTSERIAL"
           ip: 192.168.100.201
-          hostname: node-cid-static
+          hostname: node-cid-static-ascii
+        - clientId: "5445535453455249414c32"  # hex encoding of "TESTSERIAL2"
+          ip: 192.168.100.202
+          hostname: node-cid-static-hex
     - cidr: 10.0.2.0/24
       gateway: 10.0.2.1
       rangeStart: 10.0.2.10

@@ -30,7 +30,9 @@ type StaticLease struct {
 	// +kubebuilder:validation:Pattern=`^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$`
 	MAC string `json:"mac,omitempty"`
 
-	// ClientId is the DHCP client identifier (option 61) as a lowercase hex string.
+	// ClientId is the DHCP client identifier (option 61) that maps to this lease.
+	// Either a plain ASCII string (e.g. "FDO284108U1") or a lowercase hex string
+	// (e.g. "46444f3238343130385531"); both are accepted and compared after hex-encoding.
 	// Mutually exclusive with MAC.
 	ClientId string `json:"clientId,omitempty"`
 
@@ -89,8 +91,10 @@ type SubnetSpec struct {
 	MacList []string `json:"macList,omitempty"`
 
 	// ClientIdList is the DHCP client-identifier set (option 61) the filter mode operates on.
-	// Entries are lowercase hex strings. A client is matched when its MAC is in MacList OR its
-	// client ID is in ClientIdList. Ignored when Mode is allowAll.
+	// Each entry is either a plain ASCII string (e.g. "FDO284108U1") or a lowercase hex string
+	// (e.g. "46444f3238343130385531"); both are accepted and compared after hex-encoding.
+	// A client is matched when its MAC is in MacList OR its client ID is in ClientIdList.
+	// Ignored when Mode is allowAll.
 	// +kubebuilder:validation:Optional
 	ClientIdList []string `json:"clientIdList,omitempty"`
 
