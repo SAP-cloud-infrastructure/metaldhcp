@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -58,6 +59,12 @@ type staticEntry struct {
 	domain     string
 }
 
+type tftpFile struct {
+	vendorClass string
+	pattern     *regexp.Regexp // nil when vendorClass is a plain substring
+	filename    string
+}
+
 type K8sClient struct {
 	Client              client.Client
 	SubnetLabels        []api.SubnetLabel
@@ -67,7 +74,7 @@ type K8sClient struct {
 	dnsServers          []net.IP
 	domain              string
 	ntpServers          []net.IP
-	tftpFiles           []api.TFTPFile
+	tftpFiles           []tftpFile
 	publishStaticLeases bool
 	resyncInterval      time.Duration
 }
@@ -95,7 +102,7 @@ func NewK8sClient(ctx context.Context, cfg *api.OOBConfig) (*K8sClient, error) {
 		alloc:               allocator.New(grace),
 		statics:             make(map[string]staticEntry),
 		domain:              cfg.Domain,
-		tftpFiles:           cfg.TFTPFiles,
+		tftpFiles:           compileTFTPFiles(cfg.TFTPFiles),
 		publishStaticLeases: cfg.PublishStaticLeases,
 		resyncInterval:      resyncInterval,
 	}

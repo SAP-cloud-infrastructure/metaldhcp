@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -349,18 +350,46 @@ func (k *K8sClient) handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 	return resp, false
 }
 
-// selectTFTPFile returns the bootfile name for classID (DHCP option 60). It returns the
-// first entry whose non-empty VendorClass is a prefix of classID; failing that, the first
-// entry with an empty VendorClass (the fallback). It returns "" when neither matches.
-func selectTFTPFile(files []api.TFTPFile, classID string) string {
+// compileTFTPFiles pre-compiles vendorClass patterns. A value wrapped in /…/ is treated as a
+// regex; anything else is a plain substring.
+func compileTFTPFiles(files []api.TFTPFile) []tftpFile {
+	out := make([]tftpFile, 0, len(files))
 	for _, f := range files {
-		if f.VendorClass != "" && strings.HasPrefix(classID, f.VendorClass) {
-			return f.Filename
+		tf := tftpFile{vendorClass: f.VendorClass, filename: f.Filename}
+		if strings.HasPrefix(f.VendorClass, "/") && strings.HasSuffix(f.VendorClass, "/") && len(f.VendorClass) > 1 {
+			pattern := f.VendorClass[1 : len(f.VendorClass)-1]
+			re, err := regexp.Compile(pattern)
+			if err != nil {
+				log.Warningf("tftpFiles: invalid regex %q: %v — treated as literal", f.VendorClass, err)
+			} else {
+				tf.pattern = re
+			}
+		}
+		out = append(out, tf)
+	}
+	return out
+}
+
+// selectTFTPFile returns the bootfile name for classID (DHCP option 60). It returns the
+// first entry whose non-empty vendorClass matches classID (regex if wrapped in /…/, otherwise
+// substring); failing that, the first entry with an empty vendorClass (the fallback).
+// It returns "" when neither matches.
+func selectTFTPFile(files []tftpFile, classID string) string {
+	for _, f := range files {
+		if f.vendorClass == "" {
+			continue
+		}
+		if f.pattern != nil {
+			if f.pattern.MatchString(classID) {
+				return f.filename
+			}
+		} else if strings.Contains(classID, f.vendorClass) {
+			return f.filename
 		}
 	}
 	for _, f := range files {
-		if f.VendorClass == "" {
-			return f.Filename
+		if f.vendorClass == "" {
+			return f.filename
 		}
 	}
 	return ""

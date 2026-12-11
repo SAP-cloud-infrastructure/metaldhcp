@@ -25,40 +25,50 @@ func discoverRelayWithClass(mac net.HardwareAddr, giaddr net.IP, classID string)
 	return req, resp
 }
 
+// compile is a test helper that compiles api.TFTPFile entries via compileTFTPFiles.
+func compile(files ...api.TFTPFile) []tftpFile { return compileTFTPFiles(files) }
+
 var _ = Describe("selectTFTPFile", func() {
 	It("returns the filename for an exact vendorClass match", func() {
-		files := []api.TFTPFile{{VendorClass: archX64, Filename: "ipxe-x64.efi"}}
-		Expect(selectTFTPFile(files, archX64)).To(Equal("ipxe-x64.efi"))
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: archX64, Filename: "ipxe-x64.efi"}), archX64)).To(Equal("ipxe-x64.efi"))
 	})
 
-	It("returns the filename when vendorClass is a prefix of the class ID", func() {
-		files := []api.TFTPFile{{VendorClass: archX64, Filename: "ipxe-x64.efi"}}
-		Expect(selectTFTPFile(files, classX64Ext)).To(Equal("ipxe-x64.efi"))
+	It("returns the filename when vendorClass is contained in the class ID", func() {
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: archX64, Filename: "ipxe-x64.efi"}), classX64Ext)).To(Equal("ipxe-x64.efi"))
+	})
+
+	It("returns the filename when vendorClass matches a substring (not a prefix)", func() {
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: "Cisco Systems, Inc.", Filename: "nxos.py"}), "Cisco Systems, Inc. N9K-C9336C-FX2")).To(Equal("nxos.py"))
+	})
+
+	It("returns the filename when a /regex/ vendorClass matches", func() {
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: "/Cisco.*FX2/", Filename: "nxos.py"}), "Cisco Systems, Inc. N9K-C9336C-FX2")).To(Equal("nxos.py"))
+	})
+
+	It("does not match when a /regex/ vendorClass does not match", func() {
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: "/Cisco.*FX3/", Filename: "nxos.py"}), "Cisco Systems, Inc. N9K-C9336C-FX2")).To(BeEmpty())
 	})
 
 	It("falls back to the entry with an empty vendorClass when nothing matches", func() {
-		files := []api.TFTPFile{
-			{VendorClass: archX64, Filename: "ipxe-x64.efi"},
-			{Filename: "snponly.efi"},
-		}
-		Expect(selectTFTPFile(files, archARM64)).To(Equal("snponly.efi"))
+		Expect(selectTFTPFile(compile(
+			api.TFTPFile{VendorClass: archX64, Filename: "ipxe-x64.efi"},
+			api.TFTPFile{Filename: "snponly.efi"},
+		), archARM64)).To(Equal("snponly.efi"))
 	})
 
 	It("returns empty when nothing matches and there is no fallback", func() {
-		files := []api.TFTPFile{{VendorClass: archX64, Filename: "ipxe-x64.efi"}}
-		Expect(selectTFTPFile(files, archARM64)).To(BeEmpty())
+		Expect(selectTFTPFile(compile(api.TFTPFile{VendorClass: archX64, Filename: "ipxe-x64.efi"}), archARM64)).To(BeEmpty())
 	})
 
 	It("returns empty for an empty list", func() {
 		Expect(selectTFTPFile(nil, classX64Ext)).To(BeEmpty())
 	})
 
-	It("uses the first matching entry when multiple prefixes could match", func() {
-		files := []api.TFTPFile{
-			{VendorClass: archX64, Filename: "ipxe-x64.efi"},
-			{VendorClass: "PXEClient:Arch:0000", Filename: "wrong.efi"},
-		}
-		Expect(selectTFTPFile(files, classX64Ext)).To(Equal("ipxe-x64.efi"))
+	It("uses the first matching entry when multiple entries could match", func() {
+		Expect(selectTFTPFile(compile(
+			api.TFTPFile{VendorClass: archX64, Filename: "ipxe-x64.efi"},
+			api.TFTPFile{VendorClass: "PXEClient:Arch:0000", Filename: "wrong.efi"},
+		), classX64Ext)).To(Equal("ipxe-x64.efi"))
 	})
 })
 
