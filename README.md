@@ -151,6 +151,33 @@ oob:
       filename: bootscript.py                     # advertised as option 67
 ```
 
+`vendorClass` is matched as a **substring** of the client's option 60 string, so a short
+keyword is enough — no need to enumerate every model suffix. Wrapping the value in
+`/pattern/` enables a **Go regex** match instead. First matching entry wins; the entry
+with an empty `vendorClass` is a fallback that matches any client.
+
+```yaml
+oob:
+  tftpFiles:
+    # substring: matches any class string that contains "PXEClient:Arch:00007"
+    - vendorClass: "PXEClient:Arch:00007"
+      filename: ipxe-x64.efi
+
+    # substring: matches any class string that contains "PXEClient:Arch:00014"
+    - vendorClass: "PXEClient:Arch:00014"
+      filename: ipxe-arm64.efi
+
+    # regex: matches class strings that contain "VendorX" followed by "Model-A" or "Model-B"
+    - vendorClass: "/VendorX.*(Model-A|Model-B)/"
+      filename: vendorx-boot.efi
+
+    # anchored regex: class string must start with "SwitchVendor"
+    - vendorClass: "/^SwitchVendor/"
+      filename: switch-boot.py
+
+    # clients matching none of the above fall through to the nbp plugin (snponly.efi)
+```
+
 **Firewall requirement**: UDP/69 must be permitted from the OOB subnet to the
 LoadBalancer IP. This is a deployment prerequisite and is not enforced by the chart.
 

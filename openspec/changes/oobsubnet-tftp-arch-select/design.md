@@ -15,7 +15,9 @@ UEFI). No code today reads it for filename selection.
 
 **Goals:**
 - Select option 67 (bootfile name) and option 66 (TFTP server) per request based on
-  option 60 prefix matching, configured via a global `tftpFiles` list in oob.yaml.
+  option 60 matching, configured via a global `tftpFiles` list in oob.yaml.
+  `vendorClass` is matched as a substring of the client's option 60 value; wrapping it
+  in `/pattern/` enables regex matching instead.
 - Zero behaviour change when `tftpFiles` is empty (nbp runs as before).
 - Stop the chain whenever `tftpFiles` is non-empty so nbp cannot override the result.
 
@@ -54,11 +56,14 @@ built-in default (snponly.efi). This way a non-matching client (e.g. a server on
 instance whose tftpFiles only lists switch classes) still receives a bootfile instead of
 none.
 
-### 4. Prefix match on option 60
+### 4. Substring match on option 60, with optional regex
 
+Plain `vendorClass` values are matched as substrings of the client's option 60 string.
 Clients include extra fields after the arch code
-(`PXEClient:Arch:00007:UNDI:003000`). A prefix match against the configured vendorClass
-string is sufficient and future-proof. Exact match would break on new firmware variants.
+(`PXEClient:Arch:00007:UNDI:003000`), so substring matching handles all variants without
+requiring exact strings. Wrapping the value in `/pattern/` enables a Go regex match
+instead, for cases that need more precision (e.g. `/Cisco.*FX2/`). First match wins;
+patterns should be mutually exclusive.
 
 ### 5. option 66 value = OOBConfig.ServerIP
 
@@ -71,7 +76,7 @@ IP in the tftpFiles list.
 ```go
 // internal/api/config.go
 type TFTPFile struct {
-    VendorClass string `yaml:"vendorClass,omitempty"` // prefix to match; empty = fallback
+    VendorClass string `yaml:"vendorClass,omitempty"` // substring or /regex/ to match; empty = fallback
     Filename    string `yaml:"filename"`
 }
 
@@ -97,7 +102,8 @@ return resp, false  // no tftpFiles match (or tftpFiles empty): nbp runs as befo
 ```
 
 `selectTFTPFile` iterates tftpFiles in order, returns the first match whose VendorClass
-is a prefix of classID, then falls back to the first entry with an empty VendorClass.
+is found in classID (substring) or matches classID (regex when wrapped in `/…/`), then
+falls back to the first entry with an empty VendorClass.
 
 ## Helm chart: tftp.ipxeFiles
 
