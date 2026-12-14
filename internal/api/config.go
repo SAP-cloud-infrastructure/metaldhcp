@@ -21,8 +21,28 @@ type StaticLease struct {
 	Hostname string `yaml:"hostname,omitempty"`
 }
 
-// TFTPFile maps a client vendor class (DHCP option 60) prefix to a bootfile name (option 67).
-// An entry with an empty VendorClass is the fallback, used when no prefix matches.
+// TFTPFile maps a client vendor class (DHCP option 60) to a bootfile name (option 67).
+// VendorClass is matched as a substring of the client's option 60 string. Wrapping it in
+// /pattern/ enables a Go regex match instead. An empty VendorClass is a fallback that
+// matches any client. First matching entry wins.
+//
+// Example — multi-arch PXE with substring matching:
+//
+//	tftpFiles:
+//	  - vendorClass: "PXEClient:Arch:00007"   # x86-64 UEFI
+//	    filename: ipxe-x64.efi
+//	  - vendorClass: "PXEClient:Arch:00014"   # ARM64 UEFI
+//	    filename: ipxe-arm64.efi
+//	  # clients that match none of the above are passed to the nbp plugin (snponly.efi)
+//
+// Example — regex to match a specific model range:
+//
+//	tftpFiles:
+//	  - vendorClass: "/VendorX.*(Model-A|Model-B)/"
+//	    filename: vendorx-boot.efi
+//	  - vendorClass: "/^SwitchVendor/"        # anchored: class must start with this
+//	    filename: switch-boot.py
+//	  # unmatched clients fall through to nbp
 type TFTPFile struct {
 	VendorClass string `yaml:"vendorClass,omitempty"`
 	Filename    string `yaml:"filename"`
