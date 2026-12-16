@@ -129,6 +129,9 @@ func NewK8sClient(ctx context.Context, cfg *api.OOBConfig) (*K8sClient, error) {
 	if err := k.seedFromLeases(ctx); err != nil {
 		return nil, fmt.Errorf("failed to seed allocator from Leases: %w", err)
 	}
+	if _, err := k.oobSubnetPools(ctx); err != nil {
+		log.Warningf("Initial subnet sync failed: %v", err)
+	}
 	if k.resyncInterval > 0 {
 		go func() {
 			ticker := time.NewTicker(k.resyncInterval)

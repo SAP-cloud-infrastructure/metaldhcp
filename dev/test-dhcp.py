@@ -38,6 +38,7 @@ CID_STATIC_HEX_WIRE     = CID_STATIC_HEX_SERIAL.encode().hex()  # 54455354534552
 
 GIADDR_A = "192.168.100.50"  # relay IP for pool 192.168.100.0/24
 GIADDR_B = "10.0.2.50"       # relay IP for pool 10.0.2.0/24
+GIADDR_C = "10.0.3.50"       # relay IP for the runtime-created external subnet
 
 _passed = 0
 _failed = 0
@@ -104,7 +105,7 @@ time.sleep(0.05)
 
 opts = [("message-type", "discover")]
 if cid_hex:
-    opts.append((61, bytes.fromhex(cid_hex)))
+    opts.append((61, b'\\x00' + bytes.fromhex(cid_hex)))
 if vclass:
     opts.append(("vendor_class_id", vclass.encode()))
 if ipxe:
@@ -228,6 +229,16 @@ veth0_mac = open("/sys/class/net/veth0/address").read().strip()
 for giaddr in [giaddr_a, giaddr_b]:
     subprocess.run(["ip", "neigh", "replace", giaddr, "lladdr", veth0_mac,
                     "dev", "veth0-server", "nud", "permanent"])
+"""
+
+_SETUP_C_CODE = """\
+import subprocess
+r = subprocess.run(["ip", "addr", "show", "veth0-server"], capture_output=True, text=True)
+if "10.0.3." not in r.stdout:
+    subprocess.run(["ip", "addr", "add", "10.0.3.1/24", "dev", "veth0-server"])
+veth0_mac = open("/sys/class/net/veth0/address").read().strip()
+subprocess.run(["ip", "neigh", "replace", "10.0.3.50", "lladdr", veth0_mac,
+                "dev", "veth0-server", "nud", "permanent"])
 """
 
 _NO_POOL_CODE = """\
@@ -674,6 +685,62 @@ def _lease_exists(lease_name):
     return r.stdout.strip() == lease_name
 
 
+def kubectl_apply(yaml_str):
+    return subprocess.run(
+        ["kubectl", "--context", CONTEXT, "apply", "-f", "-"],
+        input=yaml_str, capture_output=True, text=True,
+    )
+
+
+def t_external_subnet():
+    print("==> External Subnet CR — lease from an argora-managed subnet created at runtime")
+
+    exec_debug(_SETUP_C_CODE)
+
+    subnet_name = "subnet-10-0-3-0-24"
+    static_mac = "02:aa:bb:cc:ee:01"
+    static_ip = "10.0.3.200"
+    lease_name = static_ip.replace(".", "-")
+
+    kubectl("delete", "sn", subnet_name, "--ignore-not-found")
+    kubectl("-n", NS, "delete", "dl", lease_name, "--ignore-not-found")
+
+    subnet_yaml = f"""\
+apiVersion: dhcp.metal.ironcore.dev/v1alpha1
+kind: Subnet
+metadata:
+  name: {subnet_name}
+  annotations:
+    dhcp.metal.ironcore.dev/managed-by: argora
+spec:
+  cidr: 10.0.3.0/24
+  gateway: 10.0.3.1
+  mode: allowAll
+  staticLeases:
+  - mac: {static_mac}
+    ip: {static_ip}
+    hostname: node-external-static
+"""
+    r = kubectl_apply(subnet_yaml)
+    if r.returncode != 0:
+        fail(f"failed to create Subnet CR: {r.stderr.strip()}")
+        return
+
+    try:
+        # The very first DHCP request triggers oobSubnetPools(), which finds the new CR
+        # and seeds its static leases — no restart or resync wait needed.
+        ip = dhcp_relay(static_mac, GIADDR_C).get("YIADDR", "")
+        if not ip:
+            fail("no OFFER received for static MAC in externally-managed subnet")
+        elif ip == static_ip:
+            ok(f"yiaddr {ip} matches static lease in runtime-created Subnet CR")
+        else:
+            fail(f"yiaddr {ip} — expected {static_ip}")
+    finally:
+        kubectl("delete", "sn", subnet_name, "--ignore-not-found")
+        kubectl("-n", NS, "delete", "dl", lease_name, "--ignore-not-found")
+
+
 # Ordered registry: name -> (description, function). "all" runs these in order.
 # Names are grouped by feature (feature or feature-detail) so a partial token like
 # "tftp", "pool", "static", "filter", "lease" or "ipxe" selects the whole group.
@@ -687,6 +754,7 @@ TESTS = {
     "static-mac":       ("MAC static lease returns its IP", t_static_mac),
     "static-cid":       ("clientId static lease returns its IP", t_static_cid),
     "static-ascii-cid": ("Plain ASCII clientId in config matches hex-encoded incoming", t_static_ascii_cid),
+    "static-external":  ("Externally-managed Subnet CR is picked up on the first DHCP request", t_external_subnet),
     "lease-idempotent": ("Dell MAC re-lease returns the same IP", t_lease_idempotent),
     "lease-record":     ("REQUEST creates a Lease CR per MAC", t_lease_record),
     "publish-static":   ("publishStaticLeases creates CRs at startup without DHCP traffic", t_publish_static_leases),
