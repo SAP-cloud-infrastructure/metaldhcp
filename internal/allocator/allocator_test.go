@@ -117,6 +117,23 @@ func TestReLeaseAfterRestore(t *testing.T) {
 	}
 }
 
+func TestReLeaseOutsideRangeWindow(t *testing.T) {
+	a := New(0)
+	// Without rangeStart, MAC gets the first free host (.1).
+	pre, _, err := a.Allocate(Pool{CIDR: "10.0.1.0/24"}, "mac", nil, false)
+	if err != nil || pre.String() != "10.0.1.1" {
+		t.Fatalf("pre-range: got %s err %v", pre, err)
+	}
+	// Pool gains rangeStart: .100 — existing assignment .1 is now outside the window.
+	got, _, err := a.Allocate(Pool{CIDR: "10.0.1.0/24", RangeStart: "10.0.1.100"}, "mac", nil, false)
+	if err != nil {
+		t.Fatalf("post-range: %v", err)
+	}
+	if got.Equal(pre) || compareIP(got, net.ParseIP("10.0.1.100").To4()) < 0 {
+		t.Fatalf("post-range: got %s — expected >= 10.0.1.100 (old out-of-range address must not be re-issued)", got)
+	}
+}
+
 func TestReLeaseIgnoredWhenExistingOutOfCIDR(t *testing.T) {
 	a := New(0)
 	a.Restore("mac", ip("192.168.0.9"), time.Time{})
