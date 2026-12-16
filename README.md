@@ -102,6 +102,8 @@ subnets:
     # bootURL: https://boot-operator.example.com/boot  # UEFI HTTP boot / iPXE chain URL
 ```
 
+Subnet CRs without the `managed-by: helm` annotation — such as those created by an external operator — are fully supported as pool sources. metaldhcp discovers them at startup, on every incoming DHCP request, and every `resyncInterval` (default: `5m`).
+
 ### Static leases
 
 ```yaml
