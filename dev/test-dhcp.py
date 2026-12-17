@@ -39,6 +39,7 @@ CID_STATIC_HEX_WIRE     = CID_STATIC_HEX_SERIAL.encode().hex()  # 54455354534552
 GIADDR_A = "192.168.100.50"  # relay IP for pool 192.168.100.0/24
 GIADDR_B = "10.0.2.50"       # relay IP for pool 10.0.2.0/24
 GIADDR_C = "10.0.3.50"       # relay IP for the runtime-created external subnet
+GIADDR_D = "10.0.4.50"       # relay IP for the rangeStart enforcement subnet
 
 _passed = 0
 _failed = 0
@@ -238,6 +239,16 @@ if "10.0.3." not in r.stdout:
     subprocess.run(["ip", "addr", "add", "10.0.3.1/24", "dev", "veth0-server"])
 veth0_mac = open("/sys/class/net/veth0/address").read().strip()
 subprocess.run(["ip", "neigh", "replace", "10.0.3.50", "lladdr", veth0_mac,
+                "dev", "veth0-server", "nud", "permanent"])
+"""
+
+_SETUP_D_CODE = """\
+import subprocess
+r = subprocess.run(["ip", "addr", "show", "veth0-server"], capture_output=True, text=True)
+if "10.0.4." not in r.stdout:
+    subprocess.run(["ip", "addr", "add", "10.0.4.1/24", "dev", "veth0-server"])
+veth0_mac = open("/sys/class/net/veth0/address").read().strip()
+subprocess.run(["ip", "neigh", "replace", "10.0.4.50", "lladdr", veth0_mac,
                 "dev", "veth0-server", "nud", "permanent"])
 """
 
@@ -741,6 +752,63 @@ spec:
         kubectl("-n", NS, "delete", "dl", lease_name, "--ignore-not-found")
 
 
+def t_range_start():
+    print("==> rangeStart — dynamic allocation after adding rangeStart must stay within window")
+
+    exec_debug(_SETUP_D_CODE)
+
+    subnet_name = "subnet-10-0-4-0-24"
+    mac = "02:aa:bb:cc:ee:02"
+    range_start = "10.0.4.100"
+
+    kubectl("delete", "sn", subnet_name, "--ignore-not-found")
+    for suffix in range(2, 101):
+        kubectl("-n", NS, "delete", "dl", f"10-0-4-{suffix}", "--ignore-not-found")
+
+    # Step 1: subnet without rangeStart → first free host
+    r = kubectl_apply(f"""\
+apiVersion: dhcp.metal.ironcore.dev/v1alpha1
+kind: Subnet
+metadata:
+  name: {subnet_name}
+  annotations:
+    dhcp.metal.ironcore.dev/managed-by: argora
+spec:
+  cidr: 10.0.4.0/24
+  gateway: 10.0.4.1
+  mode: allowAll
+""")
+    if r.returncode != 0:
+        fail(f"failed to create Subnet CR: {r.stderr.strip()}")
+        return
+
+    pre_ip = ""
+    post_ip = ""
+    try:
+        pre_ip = dhcp_relay(mac, GIADDR_D).get("YIADDR", "")
+        if not pre_ip:
+            fail("no OFFER before rangeStart")
+            return
+        ok(f"pre-rangeStart allocation: yiaddr {pre_ip}")
+
+        # Step 2: add rangeStart to the subnet (pool range narrowed)
+        kubectl("patch", "sn", subnet_name, "--type=merge",
+                "-p", json.dumps({"spec": {"rangeStart": range_start}}))
+
+        # Step 3: same MAC requests again — must get an IP within [rangeStart, .254]
+        post_ip = dhcp_relay(mac, GIADDR_D).get("YIADDR", "")
+        if not post_ip:
+            fail("no OFFER after rangeStart added")
+        elif ipaddress.IPv4Address(post_ip) >= ipaddress.IPv4Address(range_start):
+            ok(f"post-rangeStart allocation: yiaddr {post_ip} >= {range_start}")
+        else:
+            fail(f"post-rangeStart allocation: yiaddr {post_ip} is BELOW rangeStart {range_start}")
+    finally:
+        kubectl("delete", "sn", subnet_name, "--ignore-not-found")
+        for ip in {pre_ip, post_ip} - {""}:
+            kubectl("-n", NS, "delete", "dl", ip.replace(".", "-"), "--ignore-not-found")
+
+
 # Ordered registry: name -> (description, function). "all" runs these in order.
 # Names are grouped by feature (feature or feature-detail) so a partial token like
 # "tftp", "pool", "static", "filter", "lease" or "ipxe" selects the whole group.
@@ -755,6 +823,7 @@ TESTS = {
     "static-cid":       ("clientId static lease returns its IP", t_static_cid),
     "static-ascii-cid": ("Plain ASCII clientId in config matches hex-encoded incoming", t_static_ascii_cid),
     "static-external":  ("Externally-managed Subnet CR is picked up on the first DHCP request", t_external_subnet),
+    "range-start":      ("rangeStart is enforced when pool is narrowed after initial allocation", t_range_start),
     "lease-idempotent": ("Dell MAC re-lease returns the same IP", t_lease_idempotent),
     "lease-record":     ("REQUEST creates a Lease CR per MAC", t_lease_record),
     "publish-static":   ("publishStaticLeases creates CRs at startup without DHCP traffic", t_publish_static_leases),

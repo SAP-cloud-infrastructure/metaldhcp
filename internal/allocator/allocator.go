@@ -128,10 +128,14 @@ func (a *Allocator) Allocate(pool Pool, macKey string, requestedIP net.IP, exact
 	exp := a.expiryFor(pool, now)
 
 	if existing, ok := a.byMAC[macKey]; ok && cidrNet.Contains(existing.ip) {
-		if _, static := a.reserved[macKey]; !static {
-			a.byMAC[macKey] = entry{ip: existing.ip, expiresAt: exp} // refresh expiry on re-lease
+		lo, hi := rangeWindow(cidrNet, pool)
+		if compareIP(existing.ip, lo) >= 0 && compareIP(existing.ip, hi) <= 0 {
+			if _, static := a.reserved[macKey]; !static {
+				a.byMAC[macKey] = entry{ip: existing.ip, expiresAt: exp} // refresh expiry on re-lease
+			}
+			return existing.ip, "", nil
 		}
-		return existing.ip, "", nil
+		// existing IP is outside the current range window; fall through to firstFree
 	}
 
 	if exact {
@@ -166,21 +170,11 @@ func (a *Allocator) expiryFor(pool Pool, now time.Time) time.Time {
 // expiry plus grace has passed, evicting it and returning its MAC key so the caller can delete
 // the stale record. The caller holds a.mu.
 func (a *Allocator) firstFree(cidrNet *net.IPNet, pool Pool, now time.Time) (net.IP, string, error) {
-	network := cidrNet.IP.Mask(cidrNet.Mask).To4()
-	if network == nil {
+	if cidrNet.IP.Mask(cidrNet.Mask).To4() == nil {
 		return nil, "", fmt.Errorf("CIDR %q is not IPv4", pool.CIDR)
 	}
-	broadcast := broadcastAddr(cidrNet)
+	lo, hi := rangeWindow(cidrNet, pool)
 	gateway := normalize(net.ParseIP(pool.Gateway))
-
-	lo := nextIP(network) // first usable host
-	if start := normalize(net.ParseIP(pool.RangeStart)); start != nil && cidrNet.Contains(start) && !start.Equal(network) {
-		lo = start
-	}
-	hi := prevIP(broadcast) // last usable host
-	if end := normalize(net.ParseIP(pool.RangeEnd)); end != nil && cidrNet.Contains(end) && !end.Equal(broadcast) {
-		hi = end
-	}
 
 	var reclaimIP net.IP
 	var reclaimMAC string
@@ -213,6 +207,22 @@ func (a *Allocator) firstFree(cidrNet *net.IPNet, pool Pool, now time.Time) (net
 		return reclaimIP, reclaimMAC, nil
 	}
 	return nil, "", fmt.Errorf("no free address in pool %s", pool.CIDR)
+}
+
+// rangeWindow returns the inclusive [lo, hi] allocation window for pool within cidrNet,
+// applying RangeStart/RangeEnd when present. Caller must ensure cidrNet is IPv4.
+func rangeWindow(cidrNet *net.IPNet, pool Pool) (lo, hi net.IP) {
+	network := cidrNet.IP.Mask(cidrNet.Mask).To4()
+	broadcast := broadcastAddr(cidrNet)
+	lo = nextIP(network)
+	if start := normalize(net.ParseIP(pool.RangeStart)); start != nil && cidrNet.Contains(start) && !start.Equal(network) {
+		lo = start
+	}
+	hi = prevIP(broadcast)
+	if end := normalize(net.ParseIP(pool.RangeEnd)); end != nil && cidrNet.Contains(end) && !end.Equal(broadcast) {
+		hi = end
+	}
+	return
 }
 
 func broadcastAddr(cidrNet *net.IPNet) net.IP {
