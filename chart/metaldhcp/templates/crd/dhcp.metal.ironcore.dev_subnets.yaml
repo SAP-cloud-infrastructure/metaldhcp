@@ -1,8 +1,12 @@
+{{- if .Values.crd.enabled }}
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
     controller-gen.kubebuilder.io/version: v0.21.0
   name: subnets.dhcp.metal.ironcore.dev
 spec:
@@ -63,8 +67,10 @@ spec:
               clientIdList:
                 description: |-
                   ClientIdList is the DHCP client-identifier set (option 61) the filter mode operates on.
-                  Entries are lowercase hex strings. A client is matched when its MAC is in MacList OR its
-                  client ID is in ClientIdList. Ignored when Mode is allowAll.
+                  Each entry is either a plain ASCII string (e.g. "FDO284108U1") or a lowercase hex string
+                  (e.g. "46444f3238343130385531"); both are accepted and compared after hex-encoding.
+                  A client is matched when its MAC is in MacList OR its client ID is in ClientIdList.
+                  Ignored when Mode is allowAll.
                 items:
                   type: string
                 type: array
@@ -131,7 +137,9 @@ spec:
                   properties:
                     clientId:
                       description: |-
-                        ClientId is the DHCP client identifier (option 61) as a lowercase hex string.
+                        ClientId is the DHCP client identifier (option 61) that maps to this lease.
+                        Either a plain ASCII string (e.g. "FDO284108U1") or a lowercase hex string
+                        (e.g. "46444f3238343130385531"); both are accepted and compared after hex-encoding.
                         Mutually exclusive with MAC.
                       type: string
                     hostname:
@@ -159,3 +167,4 @@ spec:
     served: true
     storage: true
     subresources: {}
+{{- end }}

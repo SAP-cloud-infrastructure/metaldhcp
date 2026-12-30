@@ -128,6 +128,17 @@ rbac:
   # Set to false when RBAC is managed externally (e.g. via Gardener ManagedResource).
   create: true
 
+# crd controls the CRDs in templates/crd/, which are published as the "-crds" chart variant.
+# The default variant moves the CRDs to crds/ at publish time and ignores these values.
+# Keep templates/crd/ in sync with config/crd/bases/ after `make manifests`.
+crd:
+  # enabled controls whether the CRDs are rendered.
+  # Set to false when CRDs are managed externally (e.g. via Gardener ManagedResource)
+  # or by another release in the same cluster.
+  enabled: true
+  # keep adds the helm.sh/resource-policy: keep annotation so CRDs survive uninstall.
+  keep: true
+
 resources:
   requests:
     cpu: 50m
