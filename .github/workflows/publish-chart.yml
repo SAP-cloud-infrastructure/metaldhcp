@@ -69,18 +69,19 @@ jobs:
           fi
           echo "version=$CHART_VERSION" >> $GITHUB_OUTPUT
 
-      - name: Package Helm chart
-        run: |
-          helm package chart/metaldhcp --version ${{ steps.chart_version.outputs.version }}
-
-      - name: Prepare -crds variant (CRDs in templates)
-        run: |
-          cp chart/metaldhcp/crds/*.yaml chart/metaldhcp/templates/
-          rm chart/metaldhcp/crds/*.yaml
-
       - name: Package Helm chart with CRDs in templates
         run: |
           helm package chart/metaldhcp --version ${{ steps.chart_version.outputs.version }}-crds
+
+      - name: Prepare CRDs folder
+        run: |
+          mkdir -p chart/metaldhcp/crds
+          cp config/crd/bases/*.yaml chart/metaldhcp/crds/
+          rm -rf chart/metaldhcp/templates/crd
+
+      - name: Package Helm chart with CRDs in crds folder
+        run: |
+          helm package chart/metaldhcp --version ${{ steps.chart_version.outputs.version }}
 
       - name: Log in to GitHub Container Registry
         run: |

@@ -5,6 +5,7 @@ on:
     paths:
       - 'chart/**'
       - 'dev/values.yaml'
+      - 'config/crd/**'
       - '.github/workflows/chart.yml'
 
 jobs:
@@ -23,6 +24,15 @@ jobs:
         run: helm template metaldhcp ./chart/metaldhcp
       - name: Render (dev values)
         run: helm template metaldhcp ./chart/metaldhcp -f dev/values.yaml
+      - name: Render CRD toggle
+        run: |
+          test "$(helm template metaldhcp ./chart/metaldhcp | grep -c '^kind: CustomResourceDefinition')" -eq 2
+          test "$(helm template metaldhcp ./chart/metaldhcp --set crd.enabled=false | grep -c '^kind: CustomResourceDefinition')" -eq 0
+      - name: Check chart CRDs match config/crd/bases
+        run: |
+          for crd in config/crd/bases/*.yaml; do
+            grep -vE '^[[:space:]]*(\{\{-? (if|end)|"helm\.sh/resource-policy": keep$)' "chart/metaldhcp/templates/crd/$(basename "${crd}")" | diff -u "${crd}" -
+          done
       - name: Install helm-unittest
         run: helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false
       - name: Unit test chart
